@@ -18,8 +18,8 @@ services:
   notebook:
     # Approved store baseline. Real builds replace this with the completed
     # official mirror of the exact digest that passed the upgrade test.
-    # upstream: docker.io/aidenzou/i-notebook:0.18.0@sha256:d160c721ce0015412bdd4671c885af59036ad4b55a679a979a0e29cb76217cf4
-    image: registry.lazycat.cloud/peter/aidenzou/i-notebook:d2f252a9650108cd
+    # upstream: docker.io/aidenzou/i-notebook:0.19.1@sha256:b385d583aa64395300450a701db5f3a42c35f2361ff9260c2e661614479a5b66
+    image: registry.lazycat.cloud/peter/aidenzou/i-notebook:bd3d8e49ee1b37b6
     environment:
       - DATABASE_URL=file:/appdata/db.sqlite
       - 'SITE_URL=https://{{ .S.AppDomain }}'
