@@ -12,6 +12,8 @@ PLATFORM="${LAZYCAT_TARGET_PLATFORM:-linux/amd64}"
 [[ "$PLATFORM" == linux/amd64 ]]
 # The approved 0.0.1 LPK's origin_hash is this official 0.7.1 amd64 manifest.
 OLD_IMAGE='docker.io/aidenzou/i-notebook:0.7.1@sha256:a66aba1a819369b6a1bf6f52ba1ab31d3762742570c133444bfcf31d093fe47c'
+# Approved store 0.18.0 baseline for 0.19+ upstream versions that require >= 0.16.0.
+APPROVED_IMAGE='docker.io/aidenzou/i-notebook:0.18.0@sha256:d160c721ce0015412bdd4671c885af59036ad4b55a679a979a0e29cb76217cf4'
 NEW_IMAGE="$LAZYCAT_SOURCE_REF@$LAZYCAT_SOURCE_REVISION"
 TEST_ROOT="$(mktemp -d -t notebook-upgrade.XXXXXXXX)"
 CONTAINER="notebook-upgrade-${GITHUB_RUN_ID:-local}-${GITHUB_RUN_ATTEMPT:-1}-$$"
@@ -26,16 +28,20 @@ cleanup() {
 trap cleanup EXIT
 on_error() {
   echo 'iNotebook upgrade test failed; no packaging proof was issued.' >&2
-  docker logs --tail 70 "$CONTAINER" >&2 2>/dev/null || true
+  docker logs "$CONTAINER" 2>&1 | tail -n 70 >&2 || true
 }
 trap on_error ERR
 
 docker pull --platform "$PLATFORM" "$OLD_IMAGE" >/dev/null
+docker pull --platform "$PLATFORM" "$APPROVED_IMAGE" >/dev/null
 docker pull --platform "$PLATFORM" "$NEW_IMAGE" >/dev/null
 # The test runs as the Runner UID. Copy only the runtime JS directory to a
 # writable disposable bind; production setup_script patches the same module
 # in the container rootfs before the original startup command executes.
-mkdir -p "$TEST_ROOT/runtime"
+mkdir -p "$TEST_ROOT/runtime-approved" "$TEST_ROOT/runtime"
+docker create --name "$CONTAINER" "$APPROVED_IMAGE" >/dev/null
+docker cp "$CONTAINER:/app/server/_ssr/." "$TEST_ROOT/runtime-approved"
+docker rm "$CONTAINER" >/dev/null
 docker create --name "$CONTAINER" "$NEW_IMAGE" >/dev/null
 docker cp "$CONTAINER:/app/server/_ssr/." "$TEST_ROOT/runtime"
 docker rm "$CONTAINER" >/dev/null
@@ -49,6 +55,9 @@ start_notebook() {
   if [[ "$mode" == legacy ]]; then
     db_mount=/app/prisma
     upload_mount=/app/public/uploads
+  elif [[ "$mode" == approved ]]; then
+    extra_args=(--volume "$TEST_ROOT/runtime-approved:/app/server/_ssr" --volume "$PWD/content:/lzcapp/pkg/content:ro" --entrypoint sh)
+    command=(-eu -c 'node /lzcapp/pkg/content/prepare-runtime.mjs; exec docker-entrypoint.sh ./scripts/docker-start.sh')
   else
     extra_args=(--volume "$TEST_ROOT/runtime:/app/server/_ssr" --volume "$PWD/content:/lzcapp/pkg/content:ro" --entrypoint sh)
     command=(-eu -c 'node /lzcapp/pkg/content/prepare-runtime.mjs; exec docker-entrypoint.sh ./scripts/docker-start.sh')
@@ -85,12 +94,17 @@ port="$(start_notebook "$OLD_IMAGE" "$TEST_ROOT/legacy" legacy)"
 python3 -B scripts/notebook-fixture.py old-download "$TEST_ROOT/legacy" "http://127.0.0.1:$port"
 docker stop --time 20 "$CONTAINER" >/dev/null
 
-echo "Testing 0.7.1 -> $LAZYCAT_SOURCE_VERSION at the exact selected digest"
+echo "Stepping 0.7.1 -> approved store baseline 0.18.0"
+port="$(start_notebook "$APPROVED_IMAGE" "$TEST_ROOT/legacy" approved)"
+docker stop --time 20 "$CONTAINER" >/dev/null
+rm -rf -- "$TEST_ROOT/legacy/data/backups" "$TEST_ROOT/legacy/data"/db.sqlite.backup-*
+
+echo "Testing 0.18.0 -> $LAZYCAT_SOURCE_VERSION at the exact selected digest"
 port="$(start_notebook "$NEW_IMAGE" "$TEST_ROOT/legacy" current)"
 python3 -B scripts/notebook-fixture.py verify-old "$TEST_ROOT/legacy" "http://127.0.0.1:$port"
 docker stop --time 20 "$CONTAINER" >/dev/null
 # Upstream must create an actual migration backup before upgrading old schema.
-test -n "$(find "$TEST_ROOT/legacy/data" -maxdepth 1 -name 'db.sqlite.backup-*' -print -quit)"
+test -n "$(find "$TEST_ROOT/legacy/data" -maxdepth 2 -name 'db.sqlite.backup-*' -print -quit)"
 port="$(start_notebook "$NEW_IMAGE" "$TEST_ROOT/legacy" current)"
 python3 -B scripts/notebook-fixture.py verify-old "$TEST_ROOT/legacy" "http://127.0.0.1:$port"
 docker stop --time 20 "$CONTAINER" >/dev/null

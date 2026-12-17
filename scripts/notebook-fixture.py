@@ -137,9 +137,16 @@ def check_database(root, legacy):
     with sqlite3.connect(root / "data/db.sqlite") as db:
         assert db.execute("PRAGMA integrity_check").fetchone() == ("ok",), "SQLite corruption"
         assert not db.execute("PRAGMA foreign_key_check").fetchall(), "Broken relationships"
+        note_cols = {row[1] for row in db.execute('PRAGMA table_info("Note")').fetchall()}
+        tables = {row[0] for row in db.execute("SELECT name FROM sqlite_master WHERE type='table'").fetchall()}
         if legacy:
-            title, content, parent, sort_order, star = db.execute('SELECT title,content,pId,sortOrder,starAt FROM Note WHERE id=?', (CHILD,)).fetchone()
             expected_sort = read_state(root).get("child_sort_order", 7)
+            if "content" in note_cols:
+                title, content, parent, sort_order, star = db.execute('SELECT title,content,pId,sortOrder,starAt FROM Note WHERE id=?', (CHILD,)).fetchone()
+            else:
+                title, parent, sort_order, star = db.execute('SELECT title,pId,sortOrder,starAt FROM Note WHERE id=?', (CHILD,)).fetchone()
+                blocks = db.execute('SELECT coalesce(text,""), coalesce(data,"") FROM BlockNode WHERE noteId=?', (CHILD,)).fetchall()
+                content = "\n".join(part for row in blocks for part in row)
             assert title == TITLE and parent == PARENT and sort_order == expected_sort and star, f"Lost note metadata: {(title, parent, sort_order, star)!r}"
             assert TEXT in content and read_state(root)["old_attachment"] in content, "Lost note content"
             assert db.execute('SELECT noteTitle FROM NoteHistory WHERE id=?', ("lzchistory01",)).fetchone() == (TITLE,), "Lost history"
@@ -148,7 +155,9 @@ def check_database(root, legacy):
             tasks = json.loads(archives[0].read_text())["tasks"]
             assert any(t['id'] == 'lzctask00001' and t['title'] == '升级前旧任务' and t['progress'] == 73 for t in tasks), "Lost legacy task fields"
         assert db.execute('SELECT value FROM Config WHERE key="openApiEnabled"').fetchone() == ("true",)
-        assert db.execute('SELECT count(*) FROM i_notebook_migrations').fetchone()[0] >= 1
+        assert ("__drizzle_migrations" in tables and db.execute("SELECT count(*) FROM __drizzle_migrations").fetchone()[0] >= 1) or (
+            "i_notebook_migrations" in tables and db.execute("SELECT count(*) FROM i_notebook_migrations").fetchone()[0] >= 1
+        )
     print("SQLite integrity, migration records and persisted application data verified.")
 
 
@@ -175,7 +184,11 @@ def verify(root, base, legacy):
         rendered = api(base, state, "/api/get-page?id=" + CHILD + "&format=html")
         if state["old_attachment"] not in rendered["content"] or "<img" not in rendered["content"]:
             with sqlite3.connect(root / "data/db.sqlite") as db:
-                stored = db.execute('SELECT content FROM Note WHERE id=?', (CHILD,)).fetchone()[0]
+                note_cols = {row[1] for row in db.execute('PRAGMA table_info("Note")').fetchall()}
+                if "content" in note_cols:
+                    stored = db.execute('SELECT content FROM Note WHERE id=?', (CHILD,)).fetchone()[0]
+                else:
+                    stored = "\n".join(row[0] or "" for row in db.execute('SELECT data FROM BlockNode WHERE noteId=?', (CHILD,)).fetchall())
             raise ValueError("Old image rendering failed; stored attachment=" + str(state["old_attachment"] in stored)
                              + "; Markdown=" + repr(note["content"][:1200]) + "; HTML=" + repr(rendered["content"][:1600]))
         # /uploads/<key> is forwarded here by the LazyCat manifest compatibility route.

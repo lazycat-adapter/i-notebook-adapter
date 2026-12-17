@@ -58,6 +58,19 @@ export function enableMigrationBackups(source) {
   return source.replace(pattern, match => match.replace('backup: false', `backup: true /* ${BACKUP_MARKER} */`));
 }
 
+export function verifyDrizzleMigration(source) {
+  if (/DROP\s+TABLE(?:\s+IF\s+EXISTS)?\s+["'`]?Note["'`]?/i.test(source)) {
+    throw new Error('Unexpected Note table drop in Drizzle migrator; adapter review is required.');
+  }
+  if (source.includes('backup: false')) {
+    return enableMigrationBackups(source);
+  }
+  if (source.includes(BACKUP_MARKER) || /backup:\s*options\.backup\s*\?\?\s*true\b/.test(source)) {
+    return source;
+  }
+  throw new Error('Unknown upstream migration backup policy; adapter review is required.');
+}
+
 export function archiveLegacyTasks(databaseUrl) {
   if (!databaseUrl?.startsWith('file:')) throw new Error('Expected an explicit SQLite file URL.');
   const path = databaseUrl.slice(5);
@@ -84,17 +97,31 @@ export function archiveLegacyTasks(databaseUrl) {
 }
 
 export function prepareRuntime(directory = '/app/server/_ssr') {
-  const candidates = readdirSync(directory).filter(name => name.endsWith('.mjs'))
-    .map(name => join(directory, name))
-    .filter(path => {
+  const files = readdirSync(directory).filter(name => name.endsWith('.mjs')).map(name => join(directory, name));
+  const prismaCandidates = files.filter(path => {
+    const source = readFileSync(path, 'utf8');
+    return source.includes('getAppliedPrismaMigrations') && source.includes('pendingLegacyFiles');
+  });
+  if (prismaCandidates.length === 1) {
+    const path = prismaCandidates[0];
+    const original = readFileSync(path, 'utf8');
+    const patched = enableMigrationBackups(patchMigration(original));
+    if (patched !== original) writeFileSync(path, patched);
+  } else if (prismaCandidates.length === 0) {
+    const drizzleCandidates = files.filter(path => {
       const source = readFileSync(path, 'utf8');
-      return source.includes('getAppliedPrismaMigrations') && source.includes('pendingLegacyFiles');
+      return source.includes('migrateDatabase') && source.includes('bridgeLegacyDatabaseSync') && source.includes('applyMigrationsOnConnection');
     });
-  if (candidates.length !== 1) throw new Error('Cannot identify exactly one upstream legacy migration module.');
-  const path = candidates[0];
-  const original = readFileSync(path, 'utf8');
-  const patched = enableMigrationBackups(patchMigration(original));
-  if (patched !== original) writeFileSync(path, patched);
+    if (drizzleCandidates.length !== 1) {
+      throw new Error('Cannot identify exactly one upstream legacy migration module.');
+    }
+    const path = drizzleCandidates[0];
+    const original = readFileSync(path, 'utf8');
+    const patched = verifyDrizzleMigration(original);
+    if (patched !== original) writeFileSync(path, patched);
+  } else {
+    throw new Error('Cannot identify exactly one upstream legacy migration module.');
+  }
   archiveLegacyTasks(process.env.DATABASE_URL);
   console.log('Legacy database compatibility preparation completed.');
 }
