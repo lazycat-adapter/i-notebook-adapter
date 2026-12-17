@@ -7,7 +7,7 @@ source:
     tag: 0.19.1
     image: docker.io/aidenzou/i-notebook
 fingerprint: sha256:e0d14db804daf3e41477c6a7da584df5b2289fda372a3ee14a94f189297277b5
-status: packaged
+status: submitted
 images:
     - id: notebook
       source_ref: docker.io/aidenzou/i-notebook:0.19.1@sha256:b385d583aa64395300450a701db5f3a42c35f2361ff9260c2e661614479a5b66
@@ -53,3 +53,18 @@ reviews:
       created_at: 2026-11-09T14:09:42.868Z
       submitted_at: 2026-11-09T14:09:43.018880473Z
       checked_at: 2026-11-10T13:35:19.827115594Z
+    - id: 25584
+      source:
+        kind: oci
+        version: 0.19.1
+        ref: docker.io/aidenzou/i-notebook:0.19.1
+        revision: sha256:b385d583aa64395300450a701db5f3a42c35f2361ff9260c2e661614479a5b66
+        tag: 0.19.1
+        image: docker.io/aidenzou/i-notebook
+      fingerprint: sha256:e0d14db804daf3e41477c6a7da584df5b2289fda372a3ee14a94f189297277b5
+      application_version: 0.19.1
+      lpk_sha256: 81f2c07750c2d1339311cb66b1eb57c952e29ce6db11c231296cbb58ec4fba87
+      status: waiting
+      created_at: 2026-12-17T04:25:31.942Z
+      submitted_at: 2026-12-17T04:25:32.080018695Z
+      checked_at: 2026-12-17T04:25:32.080019436Z
