@@ -45,6 +45,8 @@ stores:
     create_if_missing: false
     skip_if_version_exists: true
     continue_if_newer_version: true
+    changelog_locales:
+      - zh
     retry:
       enabled: true
       max_attempts: 5

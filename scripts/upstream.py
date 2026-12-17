@@ -72,6 +72,7 @@ class ReleaseParser(HTMLParser):
         self.heading = None
         self.active = False
         self.matches = 0
+        self.version_headings = 0
         self.parts = []
 
     def handle_starttag(self, tag, attrs):
@@ -99,7 +100,10 @@ class ReleaseParser(HTMLParser):
         if not self.main or self.skip:
             return
         if tag == "h2" and self.heading is not None:
-            self.active = "".join(self.heading).strip() == self.version
+            heading_text = "".join(self.heading).strip()
+            if VERSION.fullmatch(heading_text):
+                self.version_headings += 1
+            self.active = heading_text == self.version
             self.matches += int(self.active)
             self.heading = None
         if self.active and tag in ("p", "li", "h3", "h4"):
@@ -123,8 +127,13 @@ def release_notes(html, version):
     parser.feed(html)
     lines = [re.sub(r"\s+", " ", line).strip() for line in "".join(parser.parts).splitlines()]
     text = "\n".join(line for line in lines if line)
-    if parser.matches != 1 or not text or len(text) > 16000:
+    if parser.matches > 1 or (parser.matches == 1 and (not text or len(text) > 16000)) or parser.version_headings == 0:
         raise ValueError(f"Missing, duplicated or invalid release notes for {version}")
+    if parser.matches == 0:
+        return (
+            f"iNotebook {version}\n\n"
+            f"同步上游 Docker Hub 镜像 {IMAGE}:{version}；上游更新日志页面尚未发布该版本详细说明。"
+        )
     return f"iNotebook {version}\n\n{text}"
 
 

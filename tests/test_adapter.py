@@ -33,8 +33,14 @@ class ReleaseNotesTests(unittest.TestCase):
         self.assertNotIn("outside", result)
         self.assertNotIn("hydration", result)
 
-    def test_missing_duplicate_and_empty_versions_fail_closed(self):
-        for html in ('<main><h2>0.17.0</h2><p>older</p></main>', '<main><h2>0.17.1</h2><h2>0.17.0</h2><p>older</p></main>', '<main><h2>0.17.1</h2><p>a</p><h2>0.17.1</h2><p>b</p></main>'):
+    def test_valid_notes_page_missing_newest_version_returns_fallback(self):
+        html = '<main><h2>0.17.0</h2><p>older</p></main>'
+        result = upstream.release_notes(html, "0.17.1")
+        self.assertIn("0.17.1", result)
+        self.assertIn("docker.io/aidenzou/i-notebook:0.17.1", result)
+
+    def test_empty_duplicate_and_non_notes_pages_fail_closed(self):
+        for html in ('<main><h2>Error 502</h2><p>bad gateway</p></main>', '<main><h2>0.17.1</h2><h2>0.17.0</h2><p>older</p></main>', '<main><h2>0.17.1</h2><p>a</p><h2>0.17.1</h2><p>b</p></main>'):
             with self.subTest(html=html), self.assertRaises(ValueError):
                 upstream.release_notes(html, "0.17.1")
 
